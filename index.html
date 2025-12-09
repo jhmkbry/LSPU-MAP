@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <title>LSPU Siniloan Campus Map</title>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css" />
+    <link rel="stylesheet" href="https://unpkg.com/leaflet-routing-machine/dist/leaflet-routing-machine.css" />
+    <style>
+        body,
+        html {
+            margin: 0;
+            height: 100%;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: #f0f2f5;
+        }
+
+        .map-container {
+            width: 90%;
+            max-width: 1200px;
+            height: 90vh;
+            margin: 20px auto;
+            border-radius: 15px;
+            overflow: hidden;
+            box-shadow: 0 8px 20px rgba(0, 0, 0, 0.3);
+            position: relative;
+            background: white;
+        }
+
+        #map {
+            width: 100%;
+            height: 100%;
+        }
+
+        .legend {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            background: rgba(255, 255, 255, 0.95);
+            padding: 15px;
+            z-index: 1000;
+            border-radius: 12px;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+            max-width: 240px;
+        }
+
+        .legend h4 {
+            margin: 0 0 10px 0;
+            font-size: 16px;
+            color: #333;
+            text-align: center;
+        }
+
+        .legend select,
+        .legend button {
+            display: block;
+            width: 100%;
+            margin: 5px 0;
+            padding: 8px 12px;
+            font-size: 14px;
+            border-radius: 8px;
+        }
+
+        .legend select {
+            border: 1px solid #ccc;
+            background: white;
+            cursor: pointer;
+        }
+
+        .legend button {
+            color: white;
+            background: #0b74de;
+            border: none;
+            cursor: pointer;
+            font-weight: 500;
+            transition: all 0.3s ease;
+        }
+
+        .legend button:hover {
+            background: #095cbf;
+            transform: translateY(-2px);
+            box-shadow: 0 3px 6px rgba(0, 0, 0, 0.2);
+        }
+
+        .leaflet-routing-container {
+            background: rgba(255, 255, 255, 0.95);
+            border-radius: 10px;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="map-container">
+        <div id="map"></div>
+        <div class="legend" id="legend">
+            <h4>Route Planner</h4>
+            <label for="fromDept">From:</label>
+            <select id="fromDept"></select>
+            <label for="toDept">To:</label>
+            <select id="toDept"></select>
+            <button id="routeBtn">Show Route Options</button>
+        </div>
+    </div>
+
+    <script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+    <script src="https://unpkg.com/leaflet-routing-machine/dist/leaflet-routing-machine.js"></script>
+
+    <script>
+        const map = L.map('map').setView([14.413, 121.448], 17);
+
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            maxZoom: 22,
+            attribution: '&copy; OpenStreetMap contributors'
+        }).addTo(map);
+
+        const departments = [
+            { name: "College of Engineering", lat: 14.411401, lon: 121.448367 },
+            { name: "College of Computer Studies", lat: 14.412949, lon: 121.448236 },
+            { name: "College of Education", lat: 14.412569, lon: 121.447675 },
+            { name: "College of Business", lat: 14.411853, lon: 121.447766 },
+            { name: "College of Agriculture", lat: 14.412448, lon: 121.448785 },
+            { name: "College of Arts & Sciences", lat: 14.412857, lon: 121.447490 }
+        ];
+
+        departments.forEach(dept => {
+            L.marker([dept.lat, dept.lon]).addTo(map).bindPopup(`<b>${dept.name}</b>`);
+        });
+
+        const fromSelect = document.getElementById('fromDept');
+        const toSelect = document.getElementById('toDept');
+
+        const myLocationOption = document.createElement('option');
+        myLocationOption.value = 'My Location';
+        myLocationOption.text = 'My Location';
+        fromSelect.appendChild(myLocationOption);
+
+        departments.forEach(dept => {
+            const option1 = document.createElement('option');
+            option1.value = dept.name;
+            option1.text = dept.name;
+            fromSelect.appendChild(option1);
+
+            const option2 = document.createElement('option');
+            option2.value = dept.name;
+            option2.text = dept.name;
+            toSelect.appendChild(option2);
+        });
+
+        let gpsMarker, gpsCircle;
+        let gpsLatLng = null;
+        let routingControl;
+
+        if (navigator.geolocation) {
+            navigator.geolocation.watchPosition(
+                pos => {
+                    const lat = pos.coords.latitude;
+                    const lon = pos.coords.longitude;
+                    const acc = pos.coords.accuracy;
+                    gpsLatLng = L.latLng(lat, lon);
+
+                    if (gpsMarker) map.removeLayer(gpsMarker);
+                    if (gpsCircle) map.removeLayer(gpsCircle);
+
+                    gpsCircle = L.circle(gpsLatLng, {
+                        radius: acc,
+                        color: '#0b74de',
+                        fillColor: '#0b74de',
+                        fillOpacity: 0.1
+                    }).addTo(map);
+
+                    gpsMarker = L.marker(gpsLatLng)
+                        .addTo(map)
+                        .bindPopup('You are here')
+                        .openPopup();
+                },
+                err => alert('GPS error: ' + err.message),
+                { enableHighAccuracy: true }
+            );
+        }
+
+        document.getElementById('routeBtn').onclick = () => {
+            let fromName = fromSelect.value;
+            let toName = toSelect.value;
+
+            if (fromName === toName) {
+                alert("From and To cannot be the same!");
+                return;
+            }
+
+            let start = (fromName === 'My Location') ? gpsLatLng : L.latLng(departments.find(d => d.name === fromName));
+            let end = L.latLng(departments.find(d => d.name === toName));
+
+            if (!start) {
+                alert("Waiting for GPS location...");
+                return;
+            }
+
+            if (routingControl) map.removeControl(routingControl);
+
+            // alternatives: true shows multiple route options in the panel
+            routingControl = L.Routing.control({
+                waypoints: [start, end],
+                routeWhileDragging: false,
+                showAlternatives: true,
+                altLineOptions: {
+                    styles: [
+                        { color: 'green', opacity: 0.5, weight: 5 },
+                        { color: 'orange', opacity: 0.5, weight: 5 }
+                    ]
+                },
+                lineOptions: { styles: [{ color: '#0b74de', weight: 5 }] },
+                createMarker: (i, wp) => {
+                    if (fromName === 'My Location' && i === 0) return gpsMarker;
+                    return L.marker(wp.latLng);
+                }
+            }).addTo(map);
+        };
+    </script>
+</body>
+
+</html>
